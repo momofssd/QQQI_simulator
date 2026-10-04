@@ -6,8 +6,8 @@ export function applyROCTaxation({
   let taxDeferred = 0;
   let taxesPaid = 0;
 
-  // Process ROC against ALL shares for tax calculation (FIFO basis)
-  // Each share receives rocPerShare in ROC distribution
+  // Caller supplies only lots that held shares for this distribution.
+  // Each share receives rocPerShare; reduce each lot's basis independently.
   for (let i = 0; i < investmentLots.length; i++) {
     const lot = investmentLots[i];
     const lotROC = rocPerShare * lot.shares;

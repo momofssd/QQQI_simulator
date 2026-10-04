@@ -44,6 +44,16 @@ export function updateChart(yearlyData) {
           fill: false,
           yAxisID: "y1",
         },
+        {
+          label: "Annual Tax",
+          data: yearlyData.map((d) => d.taxesPaid),
+          borderColor: "#d97706",
+          backgroundColor: "rgba(217, 119, 6, 0.1)",
+          borderWidth: 2,
+          tension: 0.4,
+          fill: false,
+          yAxisID: "y",
+        },
       ],
     },
     options: {
@@ -52,7 +62,7 @@ export function updateChart(yearlyData) {
       plugins: {
         legend: {
           display: true,
-          position: "top",
+          position: "right",
           labels: {
             font: {
               size: 13,
@@ -103,7 +113,7 @@ export function updateChart(yearlyData) {
           beginAtZero: true,
           title: {
             display: true,
-            text: "Balance / ROC ($)",
+            text: "Balance / ROC / Tax ($)",
           },
           ticks: {
             callback: function (value) {

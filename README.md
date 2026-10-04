@@ -25,18 +25,20 @@ This simulator calculates the long-term growth of a QQQI position by modeling th
 
 ### 2. Share Tracking (FIFO Method)
 
-- The simulator tracks every purchase (Initial investment, monthly DCA, and ROC reinvestments) as individual **Investment Lots**.
+- The initial investment is purchased on day one at the entered QQQI price, before the first monthly distribution. The simulator tracks every purchase (initial investment, monthly DCA, and ROC reinvestments) as individual **Investment Lots**.
 - This is crucial because each lot has its own unique cost basis that is reduced independently by ROC distributions.
 
 ### 3. ROC and Reinvestment
 
 - **Monthly Distribution**: Calculated based on the annual ROC rate set by the user.
-- **Reinvestment**: If enabled (before target age), the full ROC amount is used to purchase new shares at the current market price, creating a new investment lot.
+- **Reinvestment**: By default, the full ROC amount is used to purchase new shares until target age. Check **Stop reinvestment** to receive distributions as cash from the start; monthly DCA continues until target age.
+- **Distribution Timing**: Monthly DCA is purchased before that month's distribution. ROC reduces the basis of the receiving lots before reinvestment creates a new lot. That new lot first receives ROC the following month.
+- **Tax-deferred ROC**: This displays the amount of ROC that reduced cost basis, rather than an estimate of tax dollars saved.
 - **Compounding**: Reinvested ROC increases the total share count, which in turn increases future ROC distributions.
 
 ### 4. Taxation Engine (`taxation.js`)
 
-- **Step-by-Step Deferral**: For every month, the simulator calculates the distribution per share. It then iterates through all lots using **FIFO (First-In, First-Out)** logic.
+- **Step-by-Step Deferral**: For every month, the simulator calculates the distribution per share and reduces the basis of each lot that received it.
 - **Cost Basis Tracking**: It reduces the `costBasisPerShare` for each lot.
 - **Excess ROC**: If a lot's basis is already $0, the simulator calculates the tax due on that month's distribution using a blended Section 1256 rate.
 - **Final Sale Tax**: Upon the "Sell Age," the simulator calculates the final capital gains tax on the remaining balance minus the remaining total cost basis.

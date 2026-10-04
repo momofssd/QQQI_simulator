@@ -20,6 +20,7 @@ window.calculate = function calculate() {
   );
   const currentAge = parseInt(document.getElementById("currentAge").value);
   const targetAge = parseInt(document.getElementById("targetAge").value);
+  const stopReinvestment = document.getElementById("stopReinvestment").checked;
   const sellAge = parseInt(document.getElementById("sellAge").value);
   const marketTrend = document.getElementById("marketTrend").value;
 
@@ -62,7 +63,8 @@ window.calculate = function calculate() {
   let totalTaxDeferred = 0;
   let totalTaxesPaid = 0;
 
-  // Track investment lots with FIFO (First In First Out)
+  // Buy the initial investment on day one, before any monthly distribution.
+  // Track each purchase separately so ROC reduces only its own remaining basis.
   const investmentLots = [
     {
       shares: totalShares,
@@ -79,6 +81,7 @@ window.calculate = function calculate() {
     year: currentYear,
     endBalance: 0,
     rocReceived: 0,
+    taxesPaid: 0,
   };
 
   // Simulate month by month
@@ -104,7 +107,7 @@ window.calculate = function calculate() {
         shares: sharesAdded,
         costBasisPerShare: currentSharePrice,
         totalCostBasis: monthlyDcaAmount,
-        monthAdded: month,
+        monthAdded: month + 1,
       });
     }
 
@@ -119,13 +122,20 @@ window.calculate = function calculate() {
 
     totalROCReceived += rocAmount;
 
-    let rocReinvested = 0;
+    // Apply this distribution only to the shares that received it, including
+    // the day-one purchase. Shares bought with this ROC start receiving next month.
+    const { taxDeferred, taxesPaid } = applyROCTaxation({
+      investmentLots,
+      rocPerShare,
+    });
+
+    totalTaxDeferred += taxDeferred;
+    totalTaxesPaid += taxesPaid;
 
     // Reinvest ROC only until target age
-    if (age < targetAge) {
+    if (!stopReinvestment && age < targetAge) {
       const sharesFromROC = rocAmount / currentSharePrice;
       totalShares += sharesFromROC;
-      rocReinvested = rocAmount;
       totalROCReinvested += rocAmount;
 
       // Reinvestment is treated like a new DCA contribution for cost basis purposes
@@ -134,18 +144,11 @@ window.calculate = function calculate() {
         shares: sharesFromROC,
         costBasisPerShare: currentSharePrice,
         totalCostBasis: rocAmount,
-        monthAdded: month,
+        monthAdded: month + 1,
       });
     }
 
-    // Process ROC taxation
-    const { taxDeferred, taxesPaid } = applyROCTaxation({
-      investmentLots,
-      rocPerShare,
-    });
-
-    totalTaxDeferred += taxDeferred;
-    totalTaxesPaid += taxesPaid;
+    const endBalance = totalShares * currentSharePrice;
 
     // Calculate total remaining cost basis
     const totalCostBasis = investmentLots.reduce(
@@ -160,18 +163,20 @@ window.calculate = function calculate() {
       shares: totalShares,
       sharePrice: currentSharePrice,
       totalInvested: totalPrincipal,
-      balance: balance,
+      balance: endBalance,
       monthlyROC: rocAmount,
       rocReinvested: totalROCReceived,
       taxDeferred: taxDeferred,
       taxesPaid: taxesPaid,
+      accumulatedTax: totalTaxesPaid,
       costBasis: totalCostBasis,
       trend: monthlyTrends[month],
     });
 
     // Aggregate for chart (yearly basis)
-    yearlyAggregate.endBalance = balance;
+    yearlyAggregate.endBalance = endBalance;
     yearlyAggregate.rocReceived += rocAmount;
+    yearlyAggregate.taxesPaid += taxesPaid;
     yearlyAggregate.sharePrice = currentSharePrice; // Take price at end of year
 
     if ((month + 1) % 12 === 0 || month === totalMonths - 1) {
@@ -180,11 +185,13 @@ window.calculate = function calculate() {
         endBalance: yearlyAggregate.endBalance,
         rocReceived: yearlyAggregate.rocReceived,
         sharePrice: yearlyAggregate.sharePrice,
+        taxesPaid: yearlyAggregate.taxesPaid,
       });
       yearlyAggregate = {
         year: year + 1,
         endBalance: 0,
         rocReceived: 0,
+        taxesPaid: 0,
       };
     }
   }
@@ -219,7 +226,9 @@ window.calculate = function calculate() {
   // Add capital gains tax to the last month's tax
   if (monthlyData.length > 0) {
     monthlyData[monthlyData.length - 1].taxesPaid += capitalGainsTax;
+    monthlyData[monthlyData.length - 1].accumulatedTax += capitalGainsTax;
     monthlyData[monthlyData.length - 1].capitalGainsTax = capitalGainsTax;
+    chartData[chartData.length - 1].taxesPaid += capitalGainsTax;
   }
 
   const totalAllTaxes = totalTaxesPaid + capitalGainsTax;
@@ -329,6 +338,7 @@ window.calculate = function calculate() {
                     <td>${formatCurrency(data.rocReinvested)}</td>
                     <td>${formatCurrency(data.taxDeferred)}</td>
                     <td>${taxPaidCell}</td>
+                    <td>${formatCurrency(data.accumulatedTax)}</td>
                     <td>${formatCurrency(data.costBasis)}</td>
                     <td>${data.trend >= 0 ? "+" : ""}${(data.trend * 100).toFixed(2)}%</td>
                 `;
@@ -357,6 +367,7 @@ window.reset = function reset() {
   document.getElementById("monthlyDcaAmount").value = "400";
   document.getElementById("currentAge").value = "39";
   document.getElementById("targetAge").value = "50";
+  document.getElementById("stopReinvestment").checked = false;
   document.getElementById("sellAge").value = "60";
   document.getElementById("marketTrend").value = "random";
   document.getElementById("results").classList.remove("show");

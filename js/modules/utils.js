@@ -11,8 +11,9 @@ export function downloadCSV(data) {
     "Total Balance",
     "Monthly ROC",
     "Total ROC (Cumul.)",
-    "Tax Deferred",
+    "Tax-deferred ROC",
     "Taxes Paid",
+    "Accumulated Tax",
     "Cost Basis",
     "Market Trend",
   ];
@@ -32,6 +33,7 @@ export function downloadCSV(data) {
       d.rocReinvested.toFixed(2),
       d.taxDeferred.toFixed(2),
       d.taxesPaid.toFixed(2),
+      d.accumulatedTax.toFixed(2),
       d.costBasis.toFixed(2),
       (d.trend * 100).toFixed(2) + "%",
     ];

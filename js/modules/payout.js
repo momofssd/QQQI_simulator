@@ -4,6 +4,8 @@ export function calculateMonthlyROC({
   monthlyVolatility,
   totalShares,
 }) {
+  if (totalShares <= 0) return { rocAmount: 0, rocPerShare: 0 };
+
   // Base monthly premium collection rate (~1.2% monthly for ~14% annual)
   // This represents the option premiums collected from selling covered calls
   const basePremiumRate = targetMonthlyROC * 1.03; // Slightly higher than target to account for reductions
