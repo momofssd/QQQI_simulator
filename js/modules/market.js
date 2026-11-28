@@ -1,4 +1,53 @@
-export function generateMarketTrends(months, trendType, initialPrice = 50) {
+import { chpySoxxMoveScale, soxxMonthEndCloses } from "./soxx-history.js";
+
+const soxxLogReturns = soxxMonthEndCloses.slice(1).map(([, close], index) =>
+  Math.log(close / soxxMonthEndCloses[index][1]),
+);
+
+function rankSoxxBlocks(length) {
+  const blocks = soxxLogReturns.slice(length - 1).map((_, start) => {
+    const returns = soxxLogReturns.slice(start, start + length);
+    return { returns, growth: returns.reduce((sum, change) => sum + change, 0) };
+  });
+  return blocks.sort((first, second) => first.growth - second.growth);
+}
+
+const soxxAnnualBlocks = rankSoxxBlocks(12);
+const averageSoxxMonth = soxxLogReturns.reduce((sum, change) => sum + change, 0)
+  / soxxLogReturns.length;
+const monthlyPersistence = 0.5 ** (1 / 12);
+
+function sampleSoxxHistory(months, bullish, randomSource) {
+  const monthlyTrend = Math.log1p(bullish ? 0.05 : 0.02) / 12;
+  const trends = [];
+  let deviation = 0;
+  for (let remaining = Math.ceil(months); remaining > 0; remaining -= 12) {
+    const length = Math.min(12, remaining);
+    const blocks = length === 12 ? soxxAnnualBlocks : rankSoxxBlocks(length);
+    const firstEligible = bullish ? Math.floor(blocks.length / 4) : 0;
+    const index = firstEligible + Math.floor(randomSource() * (blocks.length - firstEligible));
+    for (const change of blocks[index].returns) {
+      // Replay SOXX's monthly shocks. The accumulated effect of older shocks
+      // halves each year, so a strong historical stretch doesn't set the
+      // growth rate for the rest of the projection.
+      const nextDeviation = monthlyPersistence * deviation
+        + (change - averageSoxxMonth) * chpySoxxMoveScale;
+      trends.push(Math.expm1(monthlyTrend + nextDeviation - deviation));
+      deviation = nextDeviation;
+    }
+  }
+  return trends;
+}
+
+export function generateMarketTrends(
+  months,
+  trendType,
+  { ticker, annualVolatility, randomSource = Math.random } = {},
+) {
+  if (ticker === "CHPY" && (trendType === "random" || trendType === "bullish")) {
+    return sampleSoxxHistory(months, trendType === "bullish", randomSource);
+  }
+
   const trends = [];
 
   // QQQ statistics (QQQI has 0.8 beta, so multiply volatility by 0.88)
@@ -15,7 +64,9 @@ export function generateMarketTrends(months, trendType, initialPrice = 50) {
 
   // Apply QQQI's 0.88 beta
   const baseMonthlyReturn = qqqMonthlyReturn * qqqBeta;
-  const baseMonthlyVol = qqqMonthlyVolatility * qqqBeta; // ~5.08% monthly std dev
+  const baseMonthlyVol = annualVolatility === undefined
+    ? qqqMonthlyVolatility * qqqBeta
+    : annualVolatility / Math.sqrt(12);
 
   // Adjust base return by trend type
   let trendMultiplier = 1.0;
@@ -47,8 +98,8 @@ export function generateMarketTrends(months, trendType, initialPrice = 50) {
 
       // Random component (volatility shock)
       // Box-Muller transform for normal distribution
-      const u1 = Math.random();
-      const u2 = Math.random();
+      const u1 = 1 - randomSource();
+      const u2 = randomSource();
       const normalRandom =
         Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
       const volatilityShock =
@@ -57,7 +108,9 @@ export function generateMarketTrends(months, trendType, initialPrice = 50) {
       // Monthly return = drift + random shock
       const monthlyReturn = drift + volatilityShock;
 
-      trends.push(monthlyReturn);
+      trends.push(annualVolatility === undefined
+        ? monthlyReturn
+        : Math.expm1(monthlyReturn - (baseMonthlyVol * volatilityMultiplier) ** 2 / 2));
     }
   }
 

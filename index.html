@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>QQQI DCA Simulator</title>
+    <title>ETF DCA Simulator</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   </head>
@@ -12,7 +12,7 @@
       <div class="logo-header">
         <div class="logo-text">INVESTMENT CALCULATOR</div>
       </div>
-      <h1>QQQI DCA Simulator</h1>
+      <h1>ETF DCA Simulator</h1>
       <p class="subtitle">
         Dividend Reinvestment Calculator with Market Volatility Analysis
       </p>
@@ -25,15 +25,23 @@
           line-height: 1.5;
         "
       >
-        QQQI ROC Tax Treatment: ROC reduces cost basis (tax-deferred) until each
-        lot reaches $0. Once depleted, additional ROC becomes taxable capital
-        gain with Section 1256 treatment (60% long-term, 40% short-term). This
-        model specifically calculates distributions as Return of Capital (ROC)
-        and does not account for regular dividends as ordinary income. Default
-        ROC: 14% annually. Set your own sell age for projection end.
+        For U.S. federal tax, return of capital (ROC) reduces each lot’s cost
+        basis until it reaches $0. Any excess ROC is taxable as a capital gain.
       </p>
 
       <div class="input-grid">
+        <div class="input-group">
+          <label for="ticker">Ticker</label>
+          <select id="ticker" onchange="selectTicker()">
+            <option value="QQQI">QQQI</option>
+            <option value="CHPY">CHPY</option>
+          </select>
+          <small class="input-help" id="tickerHelp" hidden>
+            CHPY starts at its November 27, 2026 close. Random uses a 2%
+            long-term share-price trend. Bullish Bias uses 5% and samples
+            stronger SOXX periods. Both replay historical price swings.
+          </small>
+        </div>
         <div class="input-group">
           <label for="initialBalance">Initial Investment ($)</label>
           <input
@@ -44,12 +52,25 @@
             step="100"
           />
           <small class="input-help"
-            >Purchased on day one at the current QQQI price.</small
+            >Purchased on day one at the entered share price.</small
           >
+          <button
+            type="button"
+            class="btn-purchase-mode"
+            id="oneTimePurchase"
+            aria-pressed="false"
+            aria-describedby="oneTimePurchaseHelp"
+            onclick="updatePurchaseMode()"
+          >
+            One-time purchase
+          </button>
+          <small class="input-help" id="oneTimePurchaseHelp">
+            Collect distributions in cash until sell age.
+          </small>
         </div>
 
         <div class="input-group">
-          <label for="qqqiPrice">Current QQQI Price ($)</label>
+          <label for="qqqiPrice">Starting Share Price ($)</label>
           <input
             type="number"
             id="qqqiPrice"
@@ -67,6 +88,7 @@
             value="400"
             min="0"
             step="10"
+            placeholder="0"
           />
         </div>
 
@@ -101,7 +123,7 @@
             Stop reinvestment
           </label>
           <small class="input-help" id="reinvestmentHelp">
-            Leave unchecked to reinvest until target age. Check to receive ROC
+            Leave unchecked to reinvest until target age. Check to receive distributions
             as cash from the start; DCA still continues until target age.
           </small>
         </div>
@@ -119,24 +141,44 @@
         </div>
 
         <div class="input-group">
-          <label for="annualROC">Annual ROC Rate (%)</label>
+          <label for="annualROC" id="annualRateLabel">Annual ROC Rate (%)</label>
           <input
             type="number"
             id="annualROC"
             value="14"
             min="0"
             max="100"
-            step="0.5"
+            step="0.01"
           />
+          <small class="input-help" id="distributionRateHelp" hidden>
+            41.09% annualizes past payouts. The projection holds the entered
+            rate constant. Future distributions can vary.
+          </small>
+        </div>
+        <div class="input-group" id="rocShareGroup" hidden>
+          <label for="rocShare">Projected Return of Capital Share (%)</label>
+          <input type="number" id="rocShare" value="24.47" min="0" max="100" step="0.01" />
+          <small class="input-help">
+            Based on YieldMax’s final 2025 tax data. The share classified as
+            return of capital can change each year.
+            <a href="https://yieldmaxetfs.com/tax-documents/">YieldMax tax reporting</a>
+          </small>
+        </div>
+        <div class="input-group" id="qualifiedShareGroup" hidden>
+          <label for="qualifiedShare">Qualified Share of Taxable Dividends (%)</label>
+          <input type="number" id="qualifiedShare" value="3.73" min="0" max="100" step="0.01" />
+          <small class="input-help">
+            Use 0% if you do not qualify for the lower dividend rate.
+            The model uses 15% for qualified dividends and long-term gains,
+            and 24% for ordinary dividends and short-term gains.
+          </small>
         </div>
 
         <div class="input-group">
           <label for="marketTrend">Market Trend</label>
           <select id="marketTrend">
             <option value="neutral">Neutral</option>
-            <option value="Trace QQQ" selected>
-              Random (Trace QQQ Bulish)
-            </option>
+            <option value="random" selected>Random</option>
             <option value="bullish">Bullish Bias</option>
             <option value="bearish">Bearish Bias</option>
           </select>
@@ -159,7 +201,7 @@
             <div class="card-value" id="totalInvested">$0</div>
           </div>
           <div class="card">
-            <div class="card-title">Total Gain (Bal + ROC - Prin)</div>
+            <div class="card-title">Total Gain Before Tax</div>
             <div class="card-value" id="totalGain">$0</div>
           </div>
           <div class="card">
@@ -167,11 +209,11 @@
             <div class="card-value" id="finalBalance">$0</div>
           </div>
           <div class="card">
-            <div class="card-title">Total ROC Received</div>
+            <div class="card-title">Total Distributions</div>
             <div class="card-value" id="totalROC">$0</div>
           </div>
           <div class="card">
-            <div class="card-title">Latest Annual ROC</div>
+            <div class="card-title">Distributions in Last 12 Months</div>
             <div class="card-value" id="latestAnnualROC">$0</div>
           </div>
           <div class="card">
@@ -179,7 +221,7 @@
             <div class="card-value" id="totalTaxDeferred">$0</div>
           </div>
           <div class="card">
-            <div class="card-title">Tax on ROC</div>
+            <div class="card-title">Tax on Distributions</div>
             <div class="card-value" id="totalROCTaxesPaid">$0</div>
           </div>
           <div class="card">
@@ -195,7 +237,7 @@
             <div class="card-value" id="finalCostBasis">$0</div>
           </div>
           <div class="card">
-            <div class="card-title">Target Year</div>
+            <div class="card-title" id="projectionYearLabel">Target Year</div>
             <div class="card-value" id="targetYearDisplay">0</div>
           </div>
           <div class="card">
@@ -229,8 +271,8 @@
                 <th>Share Price</th>
                 <th>Total Invested</th>
                 <th>Total Balance</th>
-                <th>Monthly ROC</th>
-                <th>Total ROC (Cumul.)</th>
+                <th>Monthly Distribution</th>
+                <th>Cumulative Distributions</th>
                 <th>Tax-deferred ROC</th>
                 <th>Tax Paid</th>
                 <th>Accumulated Tax</th>

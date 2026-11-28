@@ -53,6 +53,10 @@ h1 {
   flex-direction: column;
 }
 
+.input-group[hidden] {
+  display: none;
+}
+
 label {
   font-weight: 600;
   color: #333;
@@ -75,6 +79,11 @@ select:focus {
   outline: none;
   border-color: #00683d;
   box-shadow: 0 0 0 2px rgba(0, 104, 61, 0.1);
+}
+
+input:disabled {
+  background: #eceff0;
+  color: #666;
 }
 
 .input-help {
@@ -136,6 +145,24 @@ button {
 .btn-reset:hover {
   border-color: #00683d;
   color: #00683d;
+}
+
+.btn-purchase-mode {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 7px 12px;
+  border: 1px solid #00683d;
+  background: white;
+  color: #00683d;
+}
+
+.btn-purchase-mode:hover {
+  background: #e8f5e9;
+}
+
+.btn-purchase-mode[aria-pressed="true"] {
+  background: #00683d;
+  color: white;
 }
 
 .btn-download {

@@ -1,4 +1,4 @@
-export function downloadCSV(data) {
+export function downloadCSV(data, ticker = "QQQI") {
   if (!data || data.length === 0) return;
 
   const headers = [
@@ -9,8 +9,8 @@ export function downloadCSV(data) {
     "Share Price",
     "Total Invested (Prin)",
     "Total Balance",
-    "Monthly ROC",
-    "Total ROC (Cumul.)",
+    ticker === "CHPY" ? "Monthly Distribution" : "Monthly ROC",
+    ticker === "CHPY" ? "Cumulative Distributions" : "Total ROC (Cumul.)",
     "Tax-deferred ROC",
     "Taxes Paid",
     "Accumulated Tax",
@@ -47,7 +47,7 @@ export function downloadCSV(data) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.setAttribute("href", url);
-  link.setAttribute("download", "QQQI_Simulation_Results.csv");
+  link.setAttribute("download", `${ticker}_Simulation_Results.csv`);
   link.style.visibility = "hidden";
   document.body.appendChild(link);
   link.click();

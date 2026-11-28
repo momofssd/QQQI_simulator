@@ -4,32 +4,91 @@ import { calculateMonthlyROC } from "./js/modules/payout.js";
 import {
   applyROCTaxation,
   calculateCapitalGainsTax,
+  estimateDividendTax,
+  estimateLotSaleTax,
 } from "./js/modules/taxation.js";
 import { formatCurrency, setCardValue } from "./js/modules/ui.js";
 import { downloadCSV as downloadCSVUtil } from "./js/modules/utils.js";
 
 let lastMonthlyData = [];
+let lastTicker = "QQQI";
+
+// CHPY snapshot from fetch_chpy_history.py, with payouts through 2026-11-18.
+const tickerDefaults = {
+  QQQI: { price: 50, annualRate: 14 },
+  // YieldMax calendar-year 2025 ICI data: Box 3 / total and Box 1b / Box 1a.
+  CHPY: {
+    price: 47.26,
+    annualRate: 41.09,
+    rocShare: 24.47,
+    qualifiedShare: 3.73,
+    annualVolatility: 0.352023,
+  },
+};
+
+window.selectTicker = function selectTicker() {
+  const ticker = document.getElementById("ticker").value;
+  const defaults = tickerDefaults[ticker];
+  const isChpy = ticker === "CHPY";
+  document.getElementById("qqqiPrice").value = String(defaults.price);
+  document.getElementById("annualROC").value = String(defaults.annualRate);
+  document.getElementById("annualRateLabel").textContent = isChpy
+    ? "Annual Distribution Rate (%)" : "Annual ROC Rate (%)";
+  document.getElementById("rocShareGroup").hidden = !isChpy;
+  document.getElementById("qualifiedShareGroup").hidden = !isChpy;
+  document.getElementById("tickerHelp").hidden = !isChpy;
+  document.getElementById("distributionRateHelp").hidden = !isChpy;
+  if (isChpy) {
+    document.getElementById("rocShare").value = String(defaults.rocShare);
+    document.getElementById("qualifiedShare").value = String(defaults.qualifiedShare);
+  }
+  lastMonthlyData = [];
+  document.getElementById("results").classList.remove("show");
+  destroyChart();
+};
+
+function isOneTimePurchase() {
+  return document.getElementById("oneTimePurchase").getAttribute("aria-pressed") === "true";
+}
+
+window.updatePurchaseMode = function updatePurchaseMode(oneTimePurchase = !isOneTimePurchase()) {
+  document.getElementById("oneTimePurchase").setAttribute("aria-pressed", String(oneTimePurchase));
+  for (const id of ["monthlyDcaAmount", "targetAge", "stopReinvestment"]) {
+    document.getElementById(id).disabled = oneTimePurchase;
+  }
+};
 
 window.calculate = function calculate() {
-  const initialBalance = parseFloat(
-    document.getElementById("initialBalance").value,
-  );
-  const qqqiPrice = parseFloat(document.getElementById("qqqiPrice").value);
-  const monthlyDcaAmount = parseFloat(
-    document.getElementById("monthlyDcaAmount").value,
-  );
+  const oneTimePurchase = isOneTimePurchase();
+  const initialBalance = Number(document.getElementById("initialBalance").value);
+  const ticker = document.getElementById("ticker")?.value || "QQQI";
+  const isChpy = ticker === "CHPY";
+  const sharePrice = parseFloat(document.getElementById("qqqiPrice").value);
+  const monthlyDcaAmount = oneTimePurchase ? 0
+    : Number(document.getElementById("monthlyDcaAmount").value);
   const currentAge = parseInt(document.getElementById("currentAge").value);
-  const targetAge = parseInt(document.getElementById("targetAge").value);
+  const targetAge = oneTimePurchase ? null : parseInt(document.getElementById("targetAge").value);
   const stopReinvestment = document.getElementById("stopReinvestment").checked;
   const sellAge = parseInt(document.getElementById("sellAge").value);
   const marketTrend = document.getElementById("marketTrend").value;
 
-  if (targetAge <= currentAge) {
+  if (!Number.isFinite(initialBalance) || initialBalance < 0 ||
+      !Number.isFinite(monthlyDcaAmount) || monthlyDcaAmount < 0) {
+    alert("Enter nonnegative investment amounts.");
+    return;
+  }
+
+  if (!Number.isFinite(currentAge) || !(sellAge > currentAge)) {
+    alert("Enter a current age and a later sell age.");
+    return;
+  }
+
+  if (!oneTimePurchase && !(targetAge > currentAge)) {
     alert("Target age must be greater than current age");
     return;
   }
 
-  if (sellAge < targetAge) {
+  if (!oneTimePurchase && sellAge < targetAge) {
     alert("Sell age must be greater than or equal to target age");
     return;
   }
@@ -38,25 +97,36 @@ window.calculate = function calculate() {
   const currentMonth = new Date().getMonth() + 1;
 
   // Calculate projection periods
-  const yearsToDCAStop = targetAge - currentAge;
   const totalProjectionYears = sellAge - currentAge; // Project to sell age
   const totalMonths = totalProjectionYears * 12;
 
   // Use the annual ROC rate from the user input
   const annualROC =
     parseFloat(document.getElementById("annualROC").value) / 100;
-  const targetMonthlyROC = annualROC / 12;
+  const monthlyRate = annualROC / 12;
+  const rocFraction = isChpy
+    ? parseFloat(document.getElementById("rocShare").value) / 100
+    : 1;
+  const eligibleQualifiedFraction = isChpy
+    ? parseFloat(document.getElementById("qualifiedShare").value) / 100
+    : 0;
+  if (!Number.isFinite(sharePrice) || sharePrice <= 0 ||
+      !(annualROC >= 0 && annualROC <= 1) || !(rocFraction >= 0 && rocFraction <= 1) ||
+      !(eligibleQualifiedFraction >= 0 && eligibleQualifiedFraction <= 1)) {
+    alert("Enter a positive share price and rates between 0% and 100%.");
+    return;
+  }
 
   // Generate market trends (Monthly)
   const monthlyTrends = generateMarketTrends(
     totalMonths,
     marketTrend,
-    qqqiPrice,
+    { ...tickerDefaults[ticker], ticker },
   );
 
   // Initialize share tracking
-  let totalShares = initialBalance / qqqiPrice;
-  let currentSharePrice = qqqiPrice;
+  let totalShares = initialBalance / sharePrice;
+  let currentSharePrice = sharePrice;
   let totalPrincipal = initialBalance; // Out-of-pocket cash
   let totalROCReceived = 0;
   let totalROCReinvested = 0;
@@ -68,7 +138,7 @@ window.calculate = function calculate() {
   const investmentLots = [
     {
       shares: totalShares,
-      costBasisPerShare: qqqiPrice,
+      costBasisPerShare: sharePrice,
       totalCostBasis: initialBalance,
       monthAdded: 0,
     },
@@ -90,6 +160,7 @@ window.calculate = function calculate() {
     const monthInYear = ((currentMonth + month - 1) % 12) + 1;
     const year = currentYear + Math.floor((currentMonth + month - 1) / 12);
     const age = currentAge + yearIndex;
+    const beforeTarget = !oneTimePurchase && age < targetAge;
 
     // Update share price based on market trend
     // Monthly trends are now generated as direct monthly factors
@@ -97,7 +168,7 @@ window.calculate = function calculate() {
     currentSharePrice = currentSharePrice * (1 + monthlyVolatility);
 
     // Add Monthly DCA only until target age
-    if (age < targetAge) {
+    if (beforeTarget && monthlyDcaAmount > 0) {
       const sharesAdded = monthlyDcaAmount / currentSharePrice;
       totalShares += sharesAdded;
       totalPrincipal += monthlyDcaAmount;
@@ -111,39 +182,43 @@ window.calculate = function calculate() {
       });
     }
 
-    // Calculate monthly ROC distribution
+    // Project weekly CHPY payouts as an equivalent monthly cash distribution.
     const balance = totalShares * currentSharePrice;
-    const { rocAmount, rocPerShare } = calculateMonthlyROC({
+    const distribution = isChpy ? balance * monthlyRate : calculateMonthlyROC({
       balance,
-      targetMonthlyROC,
+      targetMonthlyROC: monthlyRate,
       monthlyVolatility,
       totalShares,
-    });
+    }).rocAmount;
+    const rocAmount = distribution * rocFraction;
+    const rocPerShare = totalShares > 0 ? rocAmount / totalShares : 0;
 
-    totalROCReceived += rocAmount;
+    totalROCReceived += distribution;
 
     // Apply this distribution only to the shares that received it, including
     // the day-one purchase. Shares bought with this ROC start receiving next month.
-    const { taxDeferred, taxesPaid } = applyROCTaxation({
+    const { taxDeferred, taxesPaid: rocTaxes } = applyROCTaxation({
       investmentLots,
       rocPerShare,
+      month: isChpy ? month + 1 : undefined,
     });
+    const taxesPaid = rocTaxes + estimateDividendTax(distribution - rocAmount, eligibleQualifiedFraction);
 
     totalTaxDeferred += taxDeferred;
     totalTaxesPaid += taxesPaid;
 
     // Reinvest ROC only until target age
-    if (!stopReinvestment && age < targetAge) {
-      const sharesFromROC = rocAmount / currentSharePrice;
+    if (beforeTarget && !stopReinvestment) {
+      const sharesFromROC = distribution / currentSharePrice;
       totalShares += sharesFromROC;
-      totalROCReinvested += rocAmount;
+      totalROCReinvested += distribution;
 
       // Reinvestment is treated like a new DCA contribution for cost basis purposes
       // It creates a new lot with the current share price as the cost basis
       investmentLots.push({
         shares: sharesFromROC,
         costBasisPerShare: currentSharePrice,
-        totalCostBasis: rocAmount,
+        totalCostBasis: distribution,
         monthAdded: month + 1,
       });
     }
@@ -164,7 +239,7 @@ window.calculate = function calculate() {
       sharePrice: currentSharePrice,
       totalInvested: totalPrincipal,
       balance: endBalance,
-      monthlyROC: rocAmount,
+      monthlyROC: distribution,
       rocReinvested: totalROCReceived,
       taxDeferred: taxDeferred,
       taxesPaid: taxesPaid,
@@ -175,7 +250,7 @@ window.calculate = function calculate() {
 
     // Aggregate for chart (yearly basis)
     yearlyAggregate.endBalance = endBalance;
-    yearlyAggregate.rocReceived += rocAmount;
+    yearlyAggregate.rocReceived += distribution;
     yearlyAggregate.taxesPaid += taxesPaid;
     yearlyAggregate.sharePrice = currentSharePrice; // Take price at end of year
 
@@ -205,8 +280,6 @@ window.calculate = function calculate() {
     (sum, lot) => sum + lot.totalCostBasis,
     0,
   );
-  const targetYearCalc = currentYear + yearsToDCAStop;
-
   // Calculate the sum of the last 12 months of ROC
   const last12Months = monthlyData.slice(-12);
   const latestAnnualROC =
@@ -218,10 +291,9 @@ window.calculate = function calculate() {
   const totalROC = monthlyData.reduce((sum, data) => sum + data.monthlyROC, 0);
 
   // Calculate capital gains tax on selling all shares
-  const capitalGainsTax = calculateCapitalGainsTax(
-    finalBalance,
-    finalCostBasis,
-  );
+  const capitalGainsTax = isChpy
+    ? estimateLotSaleTax(investmentLots, currentSharePrice, totalMonths)
+    : calculateCapitalGainsTax(finalBalance, finalCostBasis);
 
   // Add capital gains tax to the last month's tax
   if (monthlyData.length > 0) {
@@ -249,10 +321,14 @@ window.calculate = function calculate() {
   setCardValue("totalTaxesPaid", totalAllTaxes);
   setCardValue("finalCostBasis", finalCostBasis);
 
-  document.getElementById("targetYearDisplay").textContent = targetYearCalc;
+  const projectionAge = oneTimePurchase ? sellAge : targetAge;
+  document.getElementById("projectionYearLabel").textContent =
+    oneTimePurchase ? "Sell Year" : "Target Year";
+  document.getElementById("targetYearDisplay").textContent =
+    currentYear + projectionAge - currentAge;
 
   // Calculate market growth statistics
-  const initialMarketPrice = qqqiPrice;
+  const initialMarketPrice = sharePrice;
   const finalMarketPrice = currentSharePrice;
   const totalMarketGrowthPct =
     ((finalMarketPrice - initialMarketPrice) / initialMarketPrice) * 100;
@@ -319,7 +395,7 @@ window.calculate = function calculate() {
     let taxPaidCell = "";
     if (isLastRow && data.capitalGainsTax) {
       const rocTax = data.taxesPaid - data.capitalGainsTax;
-      taxPaidCell = `<strong style="color: #c8102e;">${formatCurrency(data.taxesPaid)}</strong><br><small style="color: #666;">(ROC: ${formatCurrency(rocTax)}<br>Sale: ${formatCurrency(data.capitalGainsTax)})</small>`;
+      taxPaidCell = `<strong style="color: #c8102e;">${formatCurrency(data.taxesPaid)}</strong><br><small style="color: #666;">(Distributions: ${formatCurrency(rocTax)}<br>Sale: ${formatCurrency(data.capitalGainsTax)})</small>`;
     } else if (data.taxesPaid > 0) {
       taxPaidCell = `<strong style="color: #c8102e;">${formatCurrency(data.taxesPaid)}</strong>`;
     } else {
@@ -345,10 +421,14 @@ window.calculate = function calculate() {
   });
 
   // Update chart with yearly data
-  updateChart(chartData);
+  updateChart(chartData, {
+    distributionLabel: isChpy ? "Annual Distributions" : "Annual ROC",
+    fixedShares: oneTimePurchase,
+  });
 
   // Store data for download
   lastMonthlyData = monthlyData;
+  lastTicker = ticker;
 
   // Show results
   document.getElementById("results").classList.add("show");
@@ -358,19 +438,18 @@ window.calculate = function calculate() {
 };
 
 window.downloadCSV = function downloadCSV() {
-  downloadCSVUtil(lastMonthlyData);
+  downloadCSVUtil(lastMonthlyData, lastTicker);
 };
 
 window.reset = function reset() {
   document.getElementById("initialBalance").value = "0";
-  document.getElementById("qqqiPrice").value = "50";
+  document.getElementById("ticker").value = "QQQI";
+  window.selectTicker();
   document.getElementById("monthlyDcaAmount").value = "400";
   document.getElementById("currentAge").value = "39";
   document.getElementById("targetAge").value = "50";
   document.getElementById("stopReinvestment").checked = false;
+  window.updatePurchaseMode(false);
   document.getElementById("sellAge").value = "60";
   document.getElementById("marketTrend").value = "random";
-  document.getElementById("results").classList.remove("show");
-
-  destroyChart();
 };

@@ -1,8 +1,12 @@
 import { formatCurrency } from "./ui.js";
 
 let rocChart = null;
+const formatSharePrice = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+}).format;
 
-export function updateChart(yearlyData) {
+export function updateChart(yearlyData, { distributionLabel = "Annual ROC", fixedShares = false } = {}) {
   const ctx = document.getElementById("rocChart").getContext("2d");
 
   if (rocChart) {
@@ -15,23 +19,20 @@ export function updateChart(yearlyData) {
       labels: yearlyData.map((d) => d.year),
       datasets: [
         {
-          label: "Total Balance",
+          label: "Position Value",
           data: yearlyData.map((d) => d.endBalance),
           borderColor: "#00683d",
           backgroundColor: "rgba(0, 104, 61, 0.1)",
           borderWidth: 3,
-          tension: 0.4,
           fill: true,
           yAxisID: "y",
         },
         {
-          label: "Annual ROC",
+          label: fixedShares ? "Annual Cash Distributions" : distributionLabel,
           data: yearlyData.map((d) => d.rocReceived),
           borderColor: "#6cae4f",
-          backgroundColor: "rgba(108, 174, 79, 0.1)",
           borderWidth: 2,
-          tension: 0.4,
-          fill: true,
+          fill: false,
           yAxisID: "y",
         },
         {
@@ -40,17 +41,16 @@ export function updateChart(yearlyData) {
           borderColor: "#c8102e",
           borderDash: [5, 5],
           borderWidth: 2,
-          tension: 0.4,
+          hidden: fixedShares,
           fill: false,
           yAxisID: "y1",
         },
         {
-          label: "Annual Tax",
+          label: "Annual Tax (Includes Sale)",
           data: yearlyData.map((d) => d.taxesPaid),
           borderColor: "#d97706",
           backgroundColor: "rgba(217, 119, 6, 0.1)",
           borderWidth: 2,
-          tension: 0.4,
           fill: false,
           yAxisID: "y",
         },
@@ -59,10 +59,11 @@ export function updateChart(yearlyData) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      elements: { point: { radius: 2 } },
       plugins: {
         legend: {
           display: true,
-          position: "right",
+          position: "bottom",
           labels: {
             font: {
               size: 13,
@@ -92,11 +93,7 @@ export function updateChart(yearlyData) {
                 label += ": ";
               }
               if (context.dataset.yAxisID === "y1") {
-                label += new Intl.NumberFormat("en-US", {
-                  style: "currency",
-                  currency: "USD",
-                  minimumFractionDigits: 2,
-                }).format(context.parsed.y);
+                label += formatSharePrice(context.parsed.y);
               } else {
                 label += formatCurrency(context.parsed.y);
               }
@@ -113,7 +110,7 @@ export function updateChart(yearlyData) {
           beginAtZero: true,
           title: {
             display: true,
-            text: "Balance / ROC / Tax ($)",
+            text: "Balance / Distributions / Tax ($)",
           },
           ticks: {
             callback: function (value) {
@@ -131,7 +128,7 @@ export function updateChart(yearlyData) {
         },
         y1: {
           type: "linear",
-          display: true,
+          display: "auto",
           position: "right",
           beginAtZero: false,
           title: {
@@ -140,7 +137,7 @@ export function updateChart(yearlyData) {
           },
           ticks: {
             callback: function (value) {
-              return "$" + value.toFixed(2);
+              return formatSharePrice(value);
             },
             font: {
               size: 11,
